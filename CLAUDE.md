@@ -29,6 +29,7 @@ A D&D dashboard for in-person games with kids aged 10–12 (Lego minis on a proj
 - The DM page talks through an adapter: `makeAdapter(docs, upload)` with `lanConnect()`, `onlineConnect()` or `tableConnect()`.
 - The table viewer only gets the map, combat, heroes, the dice log (secret rolls removed) and the handout on screen. Never monsters, tables, chat or players. Keep that filter (`tvFilter` in `session.js`) strict when adding data.
 - Avatars: a 12-digit code in `hero.avatar` (one digit per part). Players save it with `/api/pavatar` (checked in `session.js` and `server.py`). The drawing code (`avatarSvg`, `AVN`) is copied in `web/index.html` and `player.html`, so change both together. Parts are drawn in code, so nothing is uploaded.
+- Hero sight: `map.sight` is `off`, `keep` (heroes uncover the map and it stays uncovered) or `live` (table shows only what heroes see now). Range comes from `heroSight(h)`: the character's Sight box, else species (Dwarf and Orc 120 ft, Elf, Gnome, Tiefling, Aasimar and Dragonborn 60 ft, others 30 ft). Walls and shut doors block it. All of it runs in the page, so the table viewer needs no server change.
 - A player receives their own whole character record, so nothing in a character is truly secret from that player.
 - Imported character files are sanitized (`cleanHero`): whitelisted key pattern, size caps, always new ids. New text fields on a character pass through export and import automatically.
 
