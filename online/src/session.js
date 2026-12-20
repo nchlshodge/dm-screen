@@ -10,6 +10,9 @@ import { sha256 } from "./util.js";
 const MAX_UPLOAD = 10 * 1024 * 1024; // pictures only
 const MAX_DOC = 1_500_000; // SQLite rows top out at 2 MB
 const MAX_PLAYERS = 12;
+// Avatar: 12 digits, one per part. Counts must match AVN in web/index.html and player.html.
+const AV_N = [8, 5, 5, 3, 5, 6, 8, 8, 8, 6, 8, 8];
+const avatarOk = (v) => /^\d{12}$/.test(v) && [...v].every((d, i) => +d < AV_N[i]);
 const MAX_DOCS = 2000;
 const IDLE_MS = 30 * 24 * 3600 * 1000; // a session nobody touches for 30 days is deleted
 const PATH_RE = /^[A-Za-z0-9_.~:@+-]+(\/[A-Za-z0-9_.~:@+-]+)+$/;
@@ -231,7 +234,7 @@ export class Session extends DurableObject {
         const p = this.playerByToken(url.searchParams.get("token"));
         return json({ ok: !!p }, p ? 200 : 401);
       }
-      if (path === "/api/pchar" || path === "/api/psay" || path === "/api/proll") {
+      if (path === "/api/pchar" || path === "/api/psay" || path === "/api/proll" || path === "/api/pavatar") {
         const b = await request.json();
         const p = this.playerByToken(b.token);
         if (!p) return json({ error: "Please join again." }, 401);
@@ -245,6 +248,22 @@ export class Session extends DurableObject {
           this.q(`UPDATE players SET char=? WHERE pid=?`, hid, p.pid);
           this.toPlayer(p.pid, { type: "hero", hero, char: hid });
           this.toDM({ type: "players", players: this.playerList() });
+          return json({ ok: true });
+        }
+        if (path === "/api/pavatar") {
+          const av = String(b.avatar || "");
+          if (!avatarOk(av)) return json({ error: "That avatar did not work. Try again." }, 400);
+          const hero = p.char ? this.getDoc("heroes/" + p.char) : null;
+          if (!hero) return json({ error: "Pick your character first." }, 400);
+          hero.avatar = av;
+          const hp = "heroes/" + p.char;
+          this.q(`INSERT INTO docs (path,data) VALUES (?,?) ON CONFLICT(path) DO UPDATE SET data=excluded.data`, hp, JSON.stringify(hero));
+          this.toDM({ type: "doc", path: hp, data: hero });
+          this.toTV({ type: "doc", path: hp, data: this.tvFilter(hp, hero) });
+          for (const pl of this.q(`SELECT pid,char FROM players`)) {
+            if (pl.char === p.char) this.toPlayer(pl.pid, { type: "hero", hero });
+            this.toPlayer(pl.pid, { type: "heroes", heroes: this.heroList() });
+          }
           return json({ ok: true });
         }
         if (path === "/api/psay") {

@@ -46,6 +46,10 @@ main{max-width:640px;margin:0 auto;padding:16px;display:grid;gap:14px}
 .res{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}.res b{font-size:30px}.res .g{color:var(--ok)}.res .r{color:var(--foe)}
 .mod{display:flex;gap:6px;align-items:center;font-size:15px}.mod input{width:70px;padding:6px 8px}
 .list{display:grid;gap:8px;margin-top:10px}
+.av{display:inline-block;border-radius:50%;overflow:hidden;flex:none;background:#dde}.av svg{display:block;width:100%;height:100%}.av.hd{width:56px;height:56px;border:3px solid var(--hero)}
+.avbig{width:min(46vw,190px);aspect-ratio:1;margin:0 auto 10px;border-radius:50%;overflow:hidden;border:4px solid var(--hero)}.avbig svg{display:block;width:100%;height:100%}
+.avtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-bottom:12px;padding-bottom:4px}.avtabs button{flex:none}.avtabs button.on{background:var(--now);border-color:var(--now);color:#fff}
+.avg{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin:6px 0 16px}.avt{padding:0;min-height:0;aspect-ratio:1;border-radius:14px;overflow:hidden;border:3px solid var(--line)}.avt.on{border-color:var(--now);outline:3px solid var(--now);outline-offset:1px}.avt svg{display:block;width:100%;height:100%}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -62,6 +66,16 @@ main{max-width:640px;margin:0 auto;padding:16px;display:grid;gap:14px}
     <div class="err" id="jerr" role="alert"></div>
     <button class="pri" style="width:100%;font-size:19px">Join</button>
   </form>
+</div>
+
+<div id="avView" hidden>
+  <header><h1>Make your avatar</h1><button id="avx" style="min-height:36px;font-size:14px;color:var(--ink)">Back</button></header>
+  <main>
+    <section class="card" style="text-align:center"><div class="avbig" id="avPrev"></div><button id="avRand">Surprise me!</button></section>
+    <section class="card"><div class="avtabs" id="avTabs" role="tablist" aria-label="Avatar parts"></div><div id="avOpts"></div></section>
+    <div class="err" id="avErr" role="alert" style="text-align:center"></div>
+    <button class="pri" id="avSave" style="width:100%;font-size:19px">Save my avatar</button>
+  </main>
 </div>
 
 <div id="gameView" hidden>
@@ -87,6 +101,37 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(v,d=0)=>{const n=parseFloat(v);return Number.isFinite(n)?n:d};
 const mod=s=>Math.floor((num(s,10)-10)/2),sg=n=>(n>=0?'+':'')+n;
+/* AVATAR: a 12-digit code (one digit per part) drawn as a little SVG. Same code lives in player.html. */
+const AVN=[8,5,5,3,5,6,8,8,8,6,8,8]; // skin, eyes, mouth, ears, marks, extras, hair, hair color, hat, outfit, outfit color, background
+const AVC={skin:['#f6d3b3','#efc09a','#e0a878','#c68a5c','#a46a3f','#7b4a2a','#5a331c','#8fc58a'],hair:['#1f1a17','#5b3a22','#b4361f','#e8c15a','#d9d9e3','#3a6fd8','#d85fa5','#2f9e57'],out:['#c0392b','#2c5fd6','#2f9e57','#7b46c4','#e89b1c','#2a2f3a','#e9e9ef','#0b7682'],bg:['#bfe3f0','#f6d9a8','#cfe8c2','#e9c6e8','#f4b9b0','#c9c7f2','#fdf0a8','#a9d6cf']};
+const avOk=c=>/^\d{12}$/.test(String(c||''))&&String(c).split('').every((d,i)=>+d<AVN[i]);
+function avatarSvg(code){
+  const v=avOk(code)?String(code).split('').map(Number):[2,0,0,0,0,0,1,1,0,0,0,0];
+  const [sk,ey,mo,ea,mk,ex,hr,hc,ht,of,oc,bg]=v,S=AVC.skin[sk],H=AVC.hair[hc],O=AVC.out[oc],D='#1b1b1f',st=`fill="none" stroke="${D}" stroke-width="2.2" stroke-linecap="round"`,body='M16 100Q18 75 50 73Q82 75 84 100Z';
+  const back=[``,``,`<path d="M26 44Q22 80 34 86H66Q78 80 74 44Z" fill="${H}"/>`,`<g fill="${H}"><circle cx="30" cy="38" r="9"/><circle cx="34" cy="26" r="9"/><circle cx="50" cy="20" r="10"/><circle cx="66" cy="26" r="9"/><circle cx="70" cy="38" r="9"/></g>`,`<ellipse cx="22" cy="62" rx="7" ry="12" fill="${H}"/><ellipse cx="78" cy="62" rx="7" ry="12" fill="${H}"/>`,``,`<circle cx="50" cy="14" r="9" fill="${H}"/>`,`<ellipse cx="76" cy="58" rx="7" ry="14" fill="${H}" transform="rotate(-15 76 58)"/>`][hr];
+  const fringe=`<path d="M29 44Q27 21 50 21Q73 21 71 44Q66 31 50 30Q34 31 29 44Z" fill="${H}"/>`;
+  const front=[``,fringe,fringe,``,fringe,`<path d="M29 40L26 22L38 30L42 14L50 28L58 14L62 30L74 22L71 40Q50 28 29 40Z" fill="${H}"/>`,fringe,fringe][hr];
+  const outfit=[`<path d="${body}" fill="${O}"/><path d="M41 74L50 87L59 74Z" fill="#f3e3c3"/><path d="M18 92H82" stroke="#0003" stroke-width="3"/>`,
+    `<path d="${body}" fill="#aab4bf"/><ellipse cx="23" cy="84" rx="9" ry="6" fill="${O}"/><ellipse cx="77" cy="84" rx="9" ry="6" fill="${O}"/><path d="M50 76V100M36 86H64" stroke="#7d8793" stroke-width="2.5"/>`,
+    `<path d="${body}" fill="${O}"/><path d="M38 74Q50 84 62 74" fill="none" stroke="#f2b632" stroke-width="3"/><circle cx="34" cy="90" r="1.8" fill="#ffe27a"/><circle cx="66" cy="86" r="1.8" fill="#ffe27a"/><circle cx="50" cy="94" r="1.8" fill="#ffe27a"/>`,
+    `<path d="${body}" fill="${O}"/><path d="M36 74Q50 86 64 74Q64 70 50 70Q36 70 36 74Z" fill="#0003"/><path d="M45 82V94M55 82V94" stroke="#fff" stroke-width="2" stroke-linecap="round"/>`,
+    `<path d="M10 100Q12 74 50 72Q88 74 90 100Z" fill="${O}"/><path d="M40 75L50 86L60 75Z" fill="#f3e3c3"/><circle cx="50" cy="75" r="3.2" fill="#f2b632"/>`,
+    `<path d="${body}" fill="${O}"/><path d="M34 76L44 100H20Q20 82 34 76ZM66 76L56 100H80Q80 82 66 76Z" fill="#8a5a2b"/>`][of];
+  const ears=[`<circle cx="29" cy="48" r="5" fill="${S}"/><circle cx="71" cy="48" r="5" fill="${S}"/>`,`<path d="M30 44L14 34L31 55Z" fill="${S}"/><path d="M70 44L86 34L69 55Z" fill="${S}"/>`,`<circle cx="28" cy="48" r="8" fill="${S}"/><circle cx="72" cy="48" r="8" fill="${S}"/>`][ea];
+  const marks=[``,`<g fill="#8a4b25" opacity=".55"><circle cx="37" cy="54" r="1.2"/><circle cx="41" cy="56" r="1.2"/><circle cx="35" cy="57" r="1.2"/><circle cx="63" cy="54" r="1.2"/><circle cx="59" cy="56" r="1.2"/><circle cx="65" cy="57" r="1.2"/></g>`,`<path d="M37 32L45 56" stroke="#b5483a" stroke-width="1.8" stroke-linecap="round"/>`,`<circle cx="36" cy="54" r="4.5" fill="#ff6b8a" opacity=".4"/><circle cx="64" cy="54" r="4.5" fill="#ff6b8a" opacity=".4"/>`,`<path d="M35 50H47M53 50H65" stroke="#c0392b" stroke-width="2.4" stroke-linecap="round"/>`][mk];
+  const eyes=[`<circle cx="42" cy="46" r="2.6" fill="${D}"/><circle cx="58" cy="46" r="2.6" fill="${D}"/>`,`<ellipse cx="42" cy="46" rx="4.2" ry="5" fill="#fff"/><ellipse cx="58" cy="46" rx="4.2" ry="5" fill="#fff"/><circle cx="42.5" cy="46.5" r="3" fill="#2a3b8f"/><circle cx="57.5" cy="46.5" r="3" fill="#2a3b8f"/><circle cx="43.4" cy="45" r="1" fill="#fff"/><circle cx="58.4" cy="45" r="1" fill="#fff"/>`,`<path d="M38 47Q42 41 46 47M54 47Q58 41 62 47" ${st}/>`,`<circle cx="42" cy="46" r="2.6" fill="${D}"/><path d="M54 47Q58 41 62 47" ${st}/>`,`<path d="M38 45Q42 49 46 45M54 45Q58 49 62 45" ${st}/>`][ey];
+  const mouth=[`<path d="M43 57Q50 64 57 57" ${st}/>`,`<path d="M42 56Q50 68 58 56Z" fill="#6b1d2a"/><path d="M43.5 56.4H56.5Q55 58.5 50 58.5Q45 58.5 43.5 56.4Z" fill="#fff"/>`,`<path d="M44 59Q52 61 57 55" ${st}/>`,`<ellipse cx="50" cy="60" rx="3" ry="4" fill="#6b1d2a"/>`,`<ellipse cx="53" cy="62" rx="3" ry="3.6" fill="#ff7b95"/><path d="M43 57Q50 64 57 57" ${st}/>`][mo];
+  const beard=ex===4?`<path d="M30 50Q30 78 50 78Q70 78 70 50Q62 62 50 62Q38 62 30 50Z" fill="${H}"/>`:'';
+  const extra=[``,`<g fill="#fff" fill-opacity=".25" stroke="${D}" stroke-width="1.6"><circle cx="42" cy="46" r="6.5"/><circle cx="58" cy="46" r="6.5"/><path d="M48.5 46H51.5"/></g>`,`<g fill="#111"><rect x="34" y="41" width="14" height="9" rx="4"/><rect x="52" y="41" width="14" height="9" rx="4"/><rect x="47" y="44" width="6" height="2"/></g>`,`<path d="M28 38L72 36" stroke="#111" stroke-width="1.6"/><circle cx="42" cy="46" r="6" fill="#111"/>`,``,`<path d="M40 55Q50 51 60 55Q55 60 50 56Q45 60 40 55Z" fill="${H}"/>`][ex];
+  const hat=[``,`<ellipse cx="50" cy="31" rx="27" ry="6" fill="${O}"/><path d="M32 30Q44 20 52 2Q57 18 68 30Z" fill="${O}"/><path d="M34 29Q50 33 66 29" stroke="#f2b632" stroke-width="2.5" fill="none"/>`,
+    `<path d="M28 46Q26 18 50 18Q74 18 72 46L66 46L66 36L34 36L34 46Z" fill="#aab4bf"/><path d="M50 18V30" stroke="${O}" stroke-width="4"/>`,
+    `<path d="M32 28L36 14L43 24L50 12L57 24L64 14L68 28Z" fill="#f2b632" stroke="#b8860b" stroke-width="1.5" stroke-linejoin="round"/><circle cx="50" cy="24" r="2" fill="#d9304f"/>`,
+    `<path d="M22 66Q14 12 50 12Q86 12 78 66L70 62Q74 26 50 25Q26 26 30 62Z" fill="${O}"/>`,
+    `<path d="M30 28Q18 26 16 12Q26 18 33 22ZM70 28Q82 26 84 12Q74 18 67 22Z" fill="#f1e6c8"/><path d="M29 40Q30 18 50 18Q70 18 71 40Z" fill="#aab4bf"/><rect x="29" y="34" width="42" height="5" fill="${O}"/>`,
+    `<path d="M24 37Q50 30 76 37Q50 42 24 37Z" fill="#5d3819"/><path d="M27 36Q30 16 50 16Q72 16 73 36Q50 30 27 36Z" fill="#7a4a24"/><path d="M66 26Q84 14 90 28Q78 24 70 32Z" fill="${O}"/>`,
+    `<rect x="29" y="32" width="42" height="6" rx="3" fill="${O}"/><path d="M70 33L78 30L77 38Z" fill="${O}"/>`][ht];
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Avatar"><rect width="100" height="100" fill="${AVC.bg[bg]}"/>${back}<rect x="43" y="60" width="14" height="18" fill="${S}"/>${outfit}${ears}<ellipse cx="50" cy="46" rx="21" ry="23" fill="${S}"/>${beard}${marks}${eyes}${mouth}${extra}${front}${hat}</svg>`}
+const avHtml=(code,cls)=>avOk(code)?`<span class="av ${cls||''}">${avatarSvg(code)}</span>`:'';
 const ORD=['1st','2nd','3rd','4th','5th','6th','7th','8th','9th'];
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}};
 // Online games live at /s/<CODE>/ and use one WebSocket; the Local Edition uses plain /play and server-sent events.
@@ -108,7 +153,7 @@ $('#jf').addEventListener('submit',async e=>{e.preventDefault();const name=$('#j
 if(OLC){$('#jtext').textContent='Type your name to join game '+OLC+'.';$('#jcode').hidden=true}
 function setTitle(t){t=String(t||'');document.title=t||'Join the Game';$('#jtitle').textContent=t?'Join '+t:'Join the game'}
 function showJoin(){$('#gameView').hidden=true;$('#joinView').hidden=false;(OLC||!$('#jname').value?$('#jname'):digits[0]).focus()}
-function leave(){if(es)es.close();es=null;token=null;store.set(TK,null);showJoin()}
+function leave(){$('#avView').hidden=true;if(es)es.close();es=null;token=null;store.set(TK,null);showJoin()}
 $('#leave').addEventListener('click',leave);
 
 // ---- game
@@ -138,13 +183,29 @@ function renderMe(){const h=me.hero,c=$('#meCard');$('#hname').textContent=h&&h.
   const hp=num(h.hp),mx=num(h.hpMax),pct=mx?Math.max(0,Math.min(100,hp/mx*100)):0;
   const slots=(h.slots||[]).map((s,l)=>s&&num(s.max)?`<div><span class="hint">${ORD[l]}</span> <span class="pips">${Array.from({length:num(s.max)},(_,k)=>`<span class="${k<num(s.used)?'u':''}"></span>`).join('')}</span></div>`:'').join('');
   const sec=(t,v)=>v?`<div class="sec"><b>${t}</b><div class="pre">${esc(v)}</div></div>`:'';
-  c.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h2>${esc(h.name||'Hero')}</h2><span class="hint">${esc([h.race,h.cls,h.level?'Level '+h.level:''].filter(Boolean).join(' · '))}</span></div>
+  c.innerHTML=`<div style="display:flex;align-items:center;gap:10px">${avHtml(h.avatar,'hd')}<div style="flex:1"><h2>${esc(h.name||'Hero')}</h2><span class="hint">${esc([h.race,h.cls,h.level?'Level '+h.level:''].filter(Boolean).join(' · '))}</span></div></div>
+    <p style="margin:10px 0 0"><button class="pri" data-av="1">${avOk(h.avatar)?'Change my avatar':'Make my avatar'}</button></p>
     <div style="display:flex;justify-content:space-between;margin-top:8px"><b>HP</b><span><b style="font-size:22px">${hp}</b> / ${mx}</span></div><div class="hp"><i class="${pct<=25?'low':pct<=50?'mid':''}" style="width:${pct}%"></i></div>
     ${hp<=0&&mx>0?'<p style="color:var(--foe);font-weight:800;margin:6px 0">You\'re down! On your turn, roll a d20 death save: 10 or more is a success.</p>':''}
     <div class="stats"><div><span class="hint">AC</span><b>${esc(h.ac??'–')}</b></div><div><span class="hint">Speed</span><b>${esc(h.speed||30)}</b></div><div><span class="hint">Initiative</span><b>${sg(h.initBonus!==''&&h.initBonus!=null?num(h.initBonus):mod(h.dex))}</b></div></div>
     ${slots?`<div class="sec"><b>Spell slots</b>${slots}</div>`:''}${sec('Cantrips (free every turn)',h.cantrips)}${sec('Spells',h.spells)}${sec('Attacks',h.attacks)}${sec('Features',h.features)}${sec('Magic items and effects',h.magic)}
     <p class="hint" style="margin-top:10px"><button data-c="" style="min-height:34px;font-size:14px">Change character</button></p>`}
 $('#meCard').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;post('/api/pchar',{token,char:b.dataset.c||null}).catch(err=>alertMsg(err.message))});
+// ---- avatar maker
+const AVT=[['Face',[['Skin',0],['Eyes',1],['Mouth',2],['Ears',3],['Face marks',4],['Glasses and beards',5]]],['Hair',[['Hair style',6],['Hair color',7]]],['Hat',[['Hat',8]]],['Clothes',[['Outfit',9],['Outfit color',10]]],['Background',[['Background color',11]]]];
+let avD=[],avT=0;
+const randAv=()=>AVN.map(k=>Math.floor(Math.random()*k));
+function avDraw(){$('#avPrev').innerHTML=avatarSvg(avD.join(''));
+  $('#avTabs').innerHTML=AVT.map((t,i)=>`<button role="tab" aria-selected="${i===avT}" class="${i===avT?'on':''}" data-t="${i}">${t[0]}</button>`).join('');
+  $('#avOpts').innerHTML=AVT[avT][1].map(([lab,g])=>`<h3>${lab}</h3><div class="avg">${Array.from({length:AVN[g]},(_,n)=>{const d=avD.slice();d[g]=n;return `<button class="avt ${avD[g]===n?'on':''}" data-g="${g}" data-n="${n}" aria-label="${lab} ${n+1}" aria-pressed="${avD[g]===n}">${avatarSvg(d.join(''))}</button>`}).join('')}</div>`).join('')}
+function openAv(){const a=me.hero&&me.hero.avatar;avD=(avOk(a)?String(a).split('').map(Number):randAv());avT=0;$('#avErr').textContent='';$('#gameView').hidden=true;$('#avView').hidden=false;avDraw();window.scrollTo(0,0)}
+function closeAv(){$('#avView').hidden=true;$('#gameView').hidden=false}
+$('#meCard').addEventListener('click',e=>{if(e.target.closest('[data-av]'))openAv()});
+$('#avx').addEventListener('click',closeAv);
+$('#avRand').addEventListener('click',()=>{avD=randAv();avDraw()});
+$('#avTabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b){avT=+b.dataset.t;avDraw()}});
+$('#avOpts').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b){avD[+b.dataset.g]=+b.dataset.n;avDraw()}});
+$('#avSave').addEventListener('click',()=>{$('#avErr').textContent='';post('/api/pavatar',{token,avatar:avD.join('')}).then(closeAv).catch(err=>{$('#avErr').textContent=err.message})});
 function renderMsgs(scroll){const t=$('#thread'),list=me.messages||[];
   t.innerHTML=list.length?list.map(m=>{const mine=m.from!=='dm';return `<div class="bub ${mine?'me':''}"><div class="hint">${mine?'You':'DM'}${m.to==='all'&&!mine?' · to everyone':''}</div>${m.handout?`<div class="hcard">${m.handout.img?`<img src="${BASE}/_blob/${encodeURIComponent(m.handout.img)}" alt="">`:''}<b>${esc(m.handout.title||'Handout')}</b>${m.handout.text?`<div class="pre">${esc(m.handout.text)}</div>`:''}</div>`:''}${m.text?`<div class="pre">${esc(m.text)}</div>`:''}</div>`}).join(''):'<p class="hint">Nothing yet. Secret notes from the DM show up here.</p>';
   t.scrollTop=t.scrollHeight}
