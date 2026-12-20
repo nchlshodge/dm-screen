@@ -358,6 +358,24 @@ class Handler(BaseHTTPRequestHandler):
                 to_player(pid, {"type": "hero", "hero": hero, "char": p["char"]})
                 to_dm({"type": "players", "players": player_list()})
                 return self.send_json({"ok": True})
+            if path == "/api/pavatar":
+                av = str(b.get("avatar", ""))
+                counts = [8, 5, 5, 3, 5, 6, 8, 8, 8, 6, 8, 8]  # must match AVN in dm.html and player.html
+                if not re.fullmatch(r"\d{12}", av) or any(int(d) >= counts[i] for i, d in enumerate(av)):
+                    return self.send_json({"error": "That avatar did not work. Try again."}, 400)
+                with lock:
+                    key = "heroes/%s" % p["char"] if p["char"] else None
+                    hero = docs.get(key) if key else None
+                    if not hero:
+                        return self.send_json({"error": "Pick your character first."}, 400)
+                    hero["avatar"] = av
+                save_soon()
+                to_dm({"type": "doc", "path": key, "data": hero})
+                for opid, pl in list(players.items()):
+                    if pl["char"] == p["char"]:
+                        to_player(opid, {"type": "hero", "hero": hero})
+                    to_player(opid, {"type": "heroes", "heroes": hero_list()})
+                return self.send_json({"ok": True})
             if path == "/api/psay":
                 text = str(b.get("text", "")).strip()[:1000]
                 if text:

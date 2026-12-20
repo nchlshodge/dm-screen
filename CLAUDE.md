@@ -28,6 +28,7 @@ A D&D dashboard for in-person games with kids aged 10–12 (Lego minis on a proj
 - Game codes look like `WOLF-42`. The DM key is stored as a SHA-256 hash and sent as `X-DM-Key` (HTTP) or the `dm.<key>` WebSocket subprotocol. Players use a token (`p.<token>`). The view-only table link has its own key (`tv.<key>`, `X-Table-Key`).
 - The DM page talks through an adapter: `makeAdapter(docs, upload)` with `lanConnect()`, `onlineConnect()` or `tableConnect()`.
 - The table viewer only gets the map, combat, heroes, the dice log (secret rolls removed) and the handout on screen. Never monsters, tables, chat or players. Keep that filter (`tvFilter` in `session.js`) strict when adding data.
+- Avatars: a 12-digit code in `hero.avatar` (one digit per part). Players save it with `/api/pavatar` (checked in `session.js` and `server.py`). The drawing code (`avatarSvg`, `AVN`) is copied in `web/index.html` and `player.html`, so change both together. Parts are drawn in code, so nothing is uploaded.
 - A player receives their own whole character record, so nothing in a character is truly secret from that player.
 - Imported character files are sanitized (`cleanHero`): whitelisted key pattern, size caps, always new ids. New text fields on a character pass through export and import automatically.
 

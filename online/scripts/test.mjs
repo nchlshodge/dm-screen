@@ -42,9 +42,19 @@ await post(P + "/api/proll", { token: pj.token, roll: { expr: "1d20", total: 17,
 await wait(300);
 ok(dm.got.some((m) => m.type === "chat" && m.msg.text === "hi dm"), "chat reaches DM");
 ok(dm.got.some((m) => m.type === "proll" && m.roll.total === 17 && m.roll.who === "Thorn"), "roll reaches DM");
+// avatars: a player can set their own hero's look, and only a valid 12-digit code is accepted
+ok((await post(P + "/api/pavatar", { token: pj.token, avatar: "230112340517" })).r.status === 200, "player saves avatar");
+await wait(300);
+ok(dm.got.some((m) => m.type === "doc" && m.path === "heroes/h1" && m.data.avatar === "230112340517" && m.data.name === "Thorn"), "avatar reaches DM with the hero");
+ok(pl.got.some((m) => m.type === "hero" && m.hero && m.hero.avatar === "230112340517"), "avatar reaches the player");
+for (const bad of ["", "12", "23011234051", "2301123405170", "23011234051x", "888888888888", "<svg onload=1>"]) {
+  ok((await post(P + "/api/pavatar", { token: pj.token, avatar: bad })).r.status === 400, "bad avatar refused: " + JSON.stringify(bad));
+}
+ok((await post(P + "/api/pavatar", { token: "nope", avatar: "230112340517" })).r.status === 401, "avatar needs a real player");
 await post(P + "/api/tell", { to: pj.pid, text: "secret" }, K);
 const { j: p2 } = await post(P + "/api/join", { name: "Ann" });
 const pl2 = await sock(P + "/ws", "p." + p2.token);
+ok((await post(P + "/api/pavatar", { token: p2.token, avatar: "230112340517" })).r.status === 400, "avatar needs a chosen character");
 await post(P + "/api/tell", { to: pj.pid, text: "only sam" }, K);
 await wait(300);
 ok(pl.got.some((m) => m.type === "msg" && m.msg.text === "only sam"), "private message reaches its player");
