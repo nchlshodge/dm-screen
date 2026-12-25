@@ -376,6 +376,35 @@ class Handler(BaseHTTPRequestHandler):
                         to_player(opid, {"type": "hero", "hero": hero})
                     to_player(opid, {"type": "heroes", "heroes": hero_list()})
                 return self.send_json({"ok": True})
+            if path == "/api/pmove":
+                # A player nudges their own token one square. The DM page does the real move
+                # (walls, fog, traps), so this only checks who is asking and relays it.
+                try:
+                    dc, dr = int(b.get("dc")), int(b.get("dr"))
+                except (TypeError, ValueError):
+                    return self.send_json({"error": "That move did not work."}, 400)
+                if not (-1 <= dc <= 1 and -1 <= dr <= 1) or (dc == 0 and dr == 0):
+                    return self.send_json({"error": "That move did not work."}, 400)
+                with lock:
+                    mp = docs.get("map/current") or {}
+                    cb = docs.get("combat/current") or {}
+                    row = next((r for r in cb.get("list", []) if r.get("kind") == "hero" and r.get("ref") == p["char"]), None) if p["char"] else None
+                    placed = bool(row and (mp.get("tokens") or {}).get(row.get("id")))
+                    nowt = time.time()
+                    too_fast = nowt - p.get("lastmove", 0) < 0.12
+                    if mp.get("pmove") and placed and not too_fast:
+                        p["lastmove"] = nowt
+                if not mp.get("pmove"):
+                    return self.send_json({"error": "The DM has not turned on moving yet."}, 403)
+                if not p["char"]:
+                    return self.send_json({"error": "Pick your character first."}, 400)
+                if not placed:
+                    return self.send_json({"error": "Your token is not on the map yet. Ask the DM."}, 400)
+                if not dm_streams:
+                    return self.send_json({"error": "The DM screen is not open right now."}, 503)
+                if not too_fast:
+                    to_dm({"type": "pmove", "hero": p["char"], "dc": dc, "dr": dr})
+                return self.send_json({"ok": True})
             if path == "/api/psay":
                 text = str(b.get("text", "")).strip()[:1000]
                 if text:

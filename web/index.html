@@ -184,7 +184,7 @@ const OL=OLM[1]||null,VIEWER=OLM[2]==='table';
 const TABLE=location.hash==='#table'||VIEWER;
 const BASE=OL?'/s/'+OL:'';
 let DMKEY=null,TVKEY=null;
-const defMap=()=>({img:null,name:'Map 1',sceneId:null,cols:24,rows:18,fogOn:true,fog:'',tokens:{},draw:[],auras:{},walls:{},weather:'none',autoDoor:true,showTokens:true,monBars:false,grid:false,sight:'off',shownTraps:{},table:{zoom:100,dx:0,dy:0,rot:0},rem:{order:true,turn:true,rolls:false,conds:true,dice:true,party:false},card:null,handout:null,joinQR:null});
+const defMap=()=>({img:null,name:'Map 1',sceneId:null,cols:24,rows:18,fogOn:true,fog:'',tokens:{},draw:[],auras:{},walls:{},weather:'none',autoDoor:true,showTokens:true,monBars:false,grid:false,sight:'off',pmove:false,shownTraps:{},table:{zoom:100,dx:0,dy:0,rot:0},rem:{order:true,turn:true,rolls:false,conds:true,dice:true,party:false},card:null,handout:null,joinQR:null});
 // ---------------- rules reminders (plain-language summaries)
 const COND_TXT={Blinded:"Can't see. Attacks against it have advantage; its attacks have disadvantage.",Charmed:"Can't attack the one who charmed it.",Concentrating:"If hit, make a CON save (DC 10, or half the damage if higher) or the spell ends.",Deafened:"Can't hear.",Exhaustion:"Each level makes d20 rolls harder. Check the rules for the level.",Frightened:"Disadvantage on attacks and checks while the scary thing is in sight. Can't move closer to it.",Grappled:"Speed is 0.",Incapacitated:"No actions, bonus actions or reactions.",Invisible:"Attacks against it have disadvantage; its attacks have advantage.",Paralyzed:"Can't move or act. Attacks against it have advantage, and hits from 5 feet are critical hits.",Petrified:"Turned to stone. Can't move or act.",Poisoned:"Disadvantage on attack rolls and ability checks.",Prone:"On the ground. Its attacks have disadvantage. Close attacks against it have advantage, far ones disadvantage. Standing up costs half its speed.",Restrained:"Speed 0. Attacks against it have advantage; its attacks have disadvantage.",Stunned:"Can't move or act. Attacks against it have advantage.",Unconscious:"Drops what it holds and falls prone. Attacks against it have advantage, and hits from 5 feet are critical hits."};
 const ROLLS=[['Attack with a weapon','Roll d20 + attack bonus. Tie or beat the target\'s AC to hit, then roll damage.'],['Spell attack','Roll d20 + spell attack bonus against the target\'s AC.'],['Spell with a saving throw','The target rolls d20 + their save. Below your spell save DC and the spell works.'],['Ability check','Climb, sneak, persuade: d20 + the skill bonus. Easy 10, medium 15, hard 20.'],['Saving throw','Dodge the trap or resist the spell: d20 + that ability\'s save bonus.'],['Advantage / disadvantage','Roll two d20s. Advantage keeps the higher, disadvantage the lower.'],['Natural 20 / natural 1','A 20 on an attack is a critical hit: roll the damage dice twice. A 1 always misses.'],['Initiative','d20 + DEX modifier. Highest goes first.'],['Death save','At 0 HP: d20. 10 or more is a success, 9 or less a failure. 1 counts twice; 20 gets you up with 1 HP.']];
@@ -1155,6 +1155,7 @@ function vMap(){
   <section><details id="dt-table"><summary><b>Table screen setup</b></summary>
    ${OL&&LAN.tableLink?`<p class="hint">Open this link in a browser on the projector or TV computer, then press its Full screen button. It only shows the table, so it is safe to share with that screen.</p><p class="hint"><span class="code" style="word-break:break-all">${esc(LAN.tableLink)}</span></p><p><button class="sm" data-a="copytable">Copy table link</button> <button class="sm" data-a="newtable">${ui.arm==='newtable'?'Sure? The old link stops working':'Make a new link'}</button></p><p class="hint">Same computer as this one? Open <span class="code">${esc(location.origin+BASE+'/dm#table')}</span> in a new window instead.</p>`:`<p class="hint">${LAN.on?`Open <span class="code">${esc(location.origin+'/#table')}</span> in a <b>new browser window</b>`:`Open this page's link in a <b>new browser window</b>, add <span class="code">#table</span> to the end of the address`}, drag that window onto the projector or TV, and press its Full screen button.</p>`}
    <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-mc="showTokens" style="width:auto" ${m.showTokens?'checked':''}> Show tokens (turn off for real minis)</label>
+   <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:4px"><input type="checkbox" data-mc="pmove" style="width:auto" ${m.pmove?'checked':''}> Let players move their own token from their phone</label>
    <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:4px"><input type="checkbox" data-mc="monBars" style="width:auto" ${m.monBars?'checked':''}> Show monster health bars</label>
    <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:4px"><input type="checkbox" data-mc="grid" style="width:auto" ${m.grid?'checked':''}> Show grid lines</label>
    <div class="grid2" style="margin-top:10px"><div><label for="tz">Zoom %</label><input id="tz" data-t="zoom" type="number" step="1" value="${t.zoom}"></div><div><label for="tr">Rotate</label><select id="tr" data-t="rot">${[0,90,180,270].map(v=>`<option value="${v}" ${num(t.rot)===v?'selected':''}>${v}°</option>`).join('')}</select></div>
@@ -1435,12 +1436,21 @@ async function tableConnect(){
 async function loadTableLink(){
   try{const r=await fetch(BASE+'/api/tablekey',{headers:{'X-DM-Key':DMKEY},cache:'no-store'});const j=await r.json();if(r.ok&&j.key){LAN.tableLink=location.origin+BASE+'/table?t='+encodeURIComponent(j.key);if(!TABLE)render()}}catch{}}
 const pName=pid=>pid==='dm'?'You':pid==='all'?'Everyone':((LAN.players.find(p=>p.pid===pid)||{}).name||'A player who left');
+// a player nudging their own token one square from their phone
+function playerStep(hid,dc,dr){const m=S.map;if(!m.pmove)return;dc=Math.trunc(+dc);dr=Math.trunc(+dr);if(!(dc>=-1&&dc<=1&&dr>=-1&&dr<=1)||(!dc&&!dr))return;
+  const row=S.combat.list.find(r=>r.kind==='hero'&&r.ref===hid),p=row&&m.tokens[row.id];if(!p)return;
+  const c=p[0],r=p[1],nc=c+dc,nr=r+dr;if(nc<0||nr<0||nc>=m.cols||nr>=m.rows)return;
+  const w=m.walls||{},ex=dc>0?'v:'+nc+':'+r:'v:'+c+':'+r,ey=dr>0?'h:'+c+':'+nr:'h:'+c+':'+r,hx=dc?blocked(w,ex):false,hy=dr?blocked(w,ey):false;
+  if(dc&&dr){const ex2=dc>0?'v:'+nc+':'+nr:'v:'+c+':'+nr,ey2=dr>0?'h:'+nc+':'+nr:'h:'+nc+':'+r;if((hx||blocked(w,ey2))&&(hy||blocked(w,ex2)))return}
+  else if(hx||hy)return;
+  m.tokens[row.id]=[nc,nr];saveMap();trapCheck(row.id);render()}
 function lanEvent(m){
   if(m.type==='players'){LAN.players=m.players||[];if(TABLE)return;if(ui.tab==='players')render()}
   else if(m.type==='chat'){LAN.chat.push(m.msg);if(LAN.chat.length>300)LAN.chat.shift();if(TABLE)return;
     if(m.msg.from!=='dm'){if(ui.tab!=='players'){LAN.unread++;toast(`${pName(m.msg.from)}: ${m.msg.text}`)}}
     render();const box=document.getElementById('pthread');if(box)box.scrollTop=box.scrollHeight}
   else if(m.type==='code'){LAN.code=m.code;if(!TABLE)render()}
+  else if(m.type==='pmove'&&!TABLE)playerStep(m.hero,m.dc,m.dr)
   else if(m.type==='proll'&&!TABLE){const r=m.roll;if(!r)return;pushRoll(r);toast(`${r.who}${r.label?' · '+r.label:''}: ${r.total}${r.nat===20?' (natural 20!)':r.nat===1?' (natural 1)':''}${r.secret?' (secret)':''}`)}}
 function vPlayers(){
   const ps=LAN.players,sel=LAN.sel,thread=LAN.chat.filter(m=>sel==='all'?true:(m.from===sel||m.to===sel||m.to==='all'));

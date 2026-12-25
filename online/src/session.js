@@ -234,7 +234,7 @@ export class Session extends DurableObject {
         const p = this.playerByToken(url.searchParams.get("token"));
         return json({ ok: !!p }, p ? 200 : 401);
       }
-      if (path === "/api/pchar" || path === "/api/psay" || path === "/api/proll" || path === "/api/pavatar") {
+      if (path === "/api/pchar" || path === "/api/psay" || path === "/api/proll" || path === "/api/pavatar" || path === "/api/pmove") {
         const b = await request.json();
         const p = this.playerByToken(b.token);
         if (!p) return json({ error: "Please join again." }, 401);
@@ -264,6 +264,24 @@ export class Session extends DurableObject {
             if (pl.char === p.char) this.toPlayer(pl.pid, { type: "hero", hero });
             this.toPlayer(pl.pid, { type: "heroes", heroes: this.heroList() });
           }
+          return json({ ok: true });
+        }
+        if (path === "/api/pmove") {
+          // A player nudges their own token one square. The DM page does the real move
+          // (walls, fog, traps), so this only checks who is asking and relays it.
+          const dc = Math.trunc(Number(b.dc)), dr = Math.trunc(Number(b.dr));
+          if (![dc, dr].every((n) => n >= -1 && n <= 1) || (!dc && !dr)) return json({ error: "That move did not work." }, 400);
+          const map = this.getDoc("map/current") || {};
+          if (!map.pmove) return json({ error: "The DM has not turned on moving yet." }, 403);
+          if (!p.char) return json({ error: "Pick your character first." }, 400);
+          const row = ((this.getDoc("combat/current") || {}).list || []).find((r) => r.kind === "hero" && r.ref === p.char);
+          if (!row || !(map.tokens || {})[row.id]) return json({ error: "Your token is not on the map yet. Ask the DM." }, 400);
+          if (!this.ctx.getWebSockets("dm").length) return json({ error: "The DM screen is not open right now." }, 503);
+          const now = Date.now();
+          this.lastMove = this.lastMove || {};
+          if (now - (this.lastMove[p.pid] || 0) < 120) return json({ ok: true });
+          this.lastMove[p.pid] = now;
+          this.toDM({ type: "pmove", hero: p.char, dc, dr });
           return json({ ok: true });
         }
         if (path === "/api/psay") {
