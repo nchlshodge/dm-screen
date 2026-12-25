@@ -48,13 +48,14 @@ export default {
     if (path === "/api/create" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const title = String(body.title || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      const pass = String(body.passcode || "").trim().slice(0, 40);
       for (let i = 0; i < 8; i++) {
         const code = newCode();
         const key = newKey();
         const stub = env.SESSION.get(env.SESSION.idFromName(code));
         const r = await stub.fetch("https://session/init", {
           method: "POST",
-          body: JSON.stringify({ code, title, keyHash: await sha256(key) }),
+          body: JSON.stringify({ code, title, keyHash: await sha256(key), passHash: pass.length >= 4 ? await sha256(code + ":" + pass) : "" }),
         });
         if (r.status === 200) return json({ code, key, title });
       }

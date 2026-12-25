@@ -200,6 +200,7 @@ export class Session extends DurableObject {
       this.setMeta("code", this.code);
       this.setMeta("created", String(Date.now()));
       this.setMeta("title", String(b.title || "").slice(0, 40));
+      if (b.passHash) this.setMeta("passHash", String(b.passHash));
       for (const [p, d] of Object.entries(SEED.docs || {})) {
         this.q(`INSERT OR REPLACE INTO docs (path,data) VALUES (?,?)`, p, JSON.stringify(d));
       }
@@ -218,6 +219,24 @@ export class Session extends DurableObject {
     try {
       // ---- players
       if (path === "/api/info") return json({ title: this.meta("title") || "" });
+      if (path === "/api/recover" && request.method === "POST") {
+        // Lost your DM link? The passcode gets you a fresh key (the old one stops working).
+        const b = await request.json().catch(() => ({}));
+        await sleep(400);
+        const now = Date.now();
+        this.badKeys = this.badKeys.filter((t) => now - t < 600_000);
+        if (this.badKeys.length >= 20) return json({ error: "Too many tries. Wait a few minutes." }, 429);
+        const ph = this.meta("passHash");
+        if (!ph) return json({ error: "This game has no passcode, so it can not be recovered." }, 403);
+        const pass = String(b.passcode || "").trim();
+        if (!same(await sha256(this.code + ":" + pass), ph)) { this.badKeys.push(now); return json({ error: "That passcode does not match." }, 403); }
+        const kb = new Uint8Array(24);
+        crypto.getRandomValues(kb);
+        const key = btoa(String.fromCharCode(...kb)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        this.keyHash = await sha256(key);
+        this.setMeta("keyHash", this.keyHash);
+        return json({ ok: true, key, title: this.meta("title") || "" });
+      }
       if (path === "/api/join" && request.method === "POST") {
         const b = await request.json();
         const name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 24) || "Player";
@@ -234,7 +253,7 @@ export class Session extends DurableObject {
         const p = this.playerByToken(url.searchParams.get("token"));
         return json({ ok: !!p }, p ? 200 : 401);
       }
-      if (path === "/api/pchar" || path === "/api/psay" || path === "/api/proll" || path === "/api/pavatar" || path === "/api/pmove") {
+      if (path === "/api/pchar" || path === "/api/psay" || path === "/api/proll" || path === "/api/pavatar" || path === "/api/pmove" || path === "/api/pdash") {
         const b = await request.json();
         const p = this.playerByToken(b.token);
         if (!p) return json({ error: "Please join again." }, 401);
@@ -266,34 +285,42 @@ export class Session extends DurableObject {
           }
           return json({ ok: true });
         }
-        if (path === "/api/pmove") {
-          // A player nudges their own token one square. The DM page does the real move
-          // (walls, fog, traps), so this only checks who is asking and relays it.
-          const dc = Math.trunc(Number(b.dc)), dr = Math.trunc(Number(b.dr));
-          if (![dc, dr].every((n) => n >= -1 && n <= 1) || (!dc && !dr)) return json({ error: "That move did not work." }, 400);
+        if (path === "/api/pmove" || path === "/api/pdash") {
+          // A player nudges their own token one square (or dashes). The DM page does the real
+          // move (walls, fog, traps), so this only checks who is asking and relays it.
+          const dash = path === "/api/pdash";
+          const dc = dash ? 0 : Math.trunc(Number(b.dc)), dr = dash ? 0 : Math.trunc(Number(b.dr));
+          if (!dash && ([dc, dr].some((n) => !(n >= -1 && n <= 1)) || (!dc && !dr))) return json({ error: "That move did not work." }, 400);
           const map = this.getDoc("map/current") || {};
           if (!map.pmove) return json({ error: "The DM has not turned on moving yet." }, 403);
           if (!p.char) return json({ error: "Pick your character first." }, 400);
-          const row = ((this.getDoc("combat/current") || {}).list || []).find((r) => r.kind === "hero" && r.ref === p.char);
+          const cb = this.getDoc("combat/current") || {};
+          const row = (cb.list || []).find((r) => r.kind === "hero" && r.ref === p.char);
           if (!row || !(map.tokens || {})[row.id]) return json({ error: "Your token is not on the map yet. Ask the DM." }, 400);
           if (!this.ctx.getWebSockets("dm").length) return json({ error: "The DM screen is not open right now." }, 503);
-          // in a fight: your own turn only, and no more squares than your speed
-          const cb = this.getDoc("combat/current") || {};
-          let left = null;
+          // in a fight: your own turn only, and no more squares than your speed (doubled by a Dash)
+          let limit = 0, used = 0;
           if (cb.turnId) {
             if (cb.turnId !== row.id) return json({ error: "Wait for your turn to move." }, 403);
             const spd = parseInt((this.getDoc("heroes/" + p.char) || {}).speed, 10);
-            const limit = Math.floor((spd > 0 ? spd : 30) / 5);
+            const base = Math.floor((spd > 0 ? spd : 30) / 5);
             const pm = map.pmoved || {};
-            const used = pm.k === (cb.round || 1) + ":" + cb.turnId ? pm.n || 0 : 0;
-            if (used >= limit) return json({ error: "You are out of movement this turn." }, 403);
-            left = limit - used - 1;
-          }
+            const same = pm.k === (cb.round || 1) + ":" + cb.turnId;
+            used = same ? pm.n || 0 : 0;
+            const dashed = same && !!pm.d;
+            limit = base * (dashed ? 2 : 1);
+            if (dash) {
+              if (dashed) return json({ error: "You already dashed this turn." }, 403);
+              limit = base * 2;
+            } else if (used >= limit) return json({ error: "You are out of movement this turn." }, 403);
+          } else if (dash) return json({ error: "Dash is only for fights. You can already walk freely." }, 400);
           const now = Date.now();
           this.lastMove = this.lastMove || {};
-          if (now - (this.lastMove[p.pid] || 0) < 120) return json({ ok: true });
+          if (!dash && now - (this.lastMove[p.pid] || 0) < 120) return json({ ok: true });
           this.lastMove[p.pid] = now;
-          this.toDM({ type: "pmove", hero: p.char, dc, dr });
+          const left = limit ? limit - used - (dash ? 0 : 1) : null;
+          if (dash) this.toDM({ type: "pdash", hero: p.char });
+          else this.toDM({ type: "pmove", hero: p.char, dc, dr });
           return json({ ok: true, left });
         }
         if (path === "/api/psay") {
@@ -326,8 +353,15 @@ export class Session extends DurableObject {
       }
       await this.touch();
 
+      if (path === "/api/setpass" && request.method === "POST") {
+        const b = await request.json().catch(() => ({}));
+        const pass = String(b.passcode || "").trim();
+        if (pass.length < 4 || pass.length > 40) return json({ error: "Make it 4 to 40 letters or numbers." }, 400);
+        this.setMeta("passHash", await sha256(this.code + ":" + pass));
+        return json({ ok: true });
+      }
       if (path === "/api/state") {
-        return json({ docs: this.allDocs(), code: this.code, title: this.meta("title") || "", url: "", players: this.playerList(), chat: this.chatForDM() });
+        return json({ docs: this.allDocs(), hasPass: !!this.meta("passHash"), code: this.code, title: this.meta("title") || "", url: "", players: this.playerList(), chat: this.chatForDM() });
       }
       if (path === "/api/upload" && request.method === "POST") {
         const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();

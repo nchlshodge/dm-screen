@@ -376,52 +376,68 @@ class Handler(BaseHTTPRequestHandler):
                         to_player(opid, {"type": "hero", "hero": hero})
                     to_player(opid, {"type": "heroes", "heroes": hero_list()})
                 return self.send_json({"ok": True})
-            if path == "/api/pmove":
-                # A player nudges their own token one square. The DM page does the real move
-                # (walls, fog, traps), so this only checks who is asking and relays it.
-                try:
-                    dc, dr = int(b.get("dc")), int(b.get("dr"))
-                except (TypeError, ValueError):
-                    return self.send_json({"error": "That move did not work."}, 400)
-                if not (-1 <= dc <= 1 and -1 <= dr <= 1) or (dc == 0 and dr == 0):
-                    return self.send_json({"error": "That move did not work."}, 400)
+            if path == "/api/pmove" or path == "/api/pdash":
+                # A player nudges their own token one square (or dashes). The DM page does the
+                # real move (walls, fog, traps), so this only checks who is asking and relays it.
+                dash = path == "/api/pdash"
+                dc = dr = 0
+                if not dash:
+                    try:
+                        dc, dr = int(b.get("dc")), int(b.get("dr"))
+                    except (TypeError, ValueError):
+                        return self.send_json({"error": "That move did not work."}, 400)
+                    if not (-1 <= dc <= 1 and -1 <= dr <= 1) or (dc == 0 and dr == 0):
+                        return self.send_json({"error": "That move did not work."}, 400)
                 with lock:
                     mp = docs.get("map/current") or {}
                     cb = docs.get("combat/current") or {}
                     row = next((r for r in cb.get("list", []) if r.get("kind") == "hero" and r.get("ref") == p["char"]), None) if p["char"] else None
                     placed = bool(row and (mp.get("tokens") or {}).get(row.get("id")))
-                    left = None
-                    turn_err = None
-                    if placed and mp.get("pmove") and cb.get("turnId"):
+                    err = None
+                    limit = used = 0
+                    dashed = False
+                    if not mp.get("pmove"):
+                        err = ("The DM has not turned on moving yet.", 403)
+                    elif not p["char"]:
+                        err = ("Pick your character first.", 400)
+                    elif not placed:
+                        err = ("Your token is not on the map yet. Ask the DM.", 400)
+                    elif not dm_streams:
+                        err = ("The DM screen is not open right now.", 503)
+                    elif cb.get("turnId"):
                         if cb.get("turnId") != row.get("id"):
-                            turn_err = "Wait for your turn to move."
+                            err = ("Wait for your turn to move.", 403)
                         else:
                             try:
                                 spd = int(re.match(r"\s*(\d+)", str((docs.get("heroes/%s" % p["char"]) or {}).get("speed", ""))).group(1))
                             except (AttributeError, ValueError):
                                 spd = 0
-                            limit = (spd if spd > 0 else 30) // 5
+                            base = (spd if spd > 0 else 30) // 5
                             pm = mp.get("pmoved") or {}
-                            used = pm.get("n", 0) if pm.get("k") == "%s:%s" % (cb.get("round") or 1, cb.get("turnId")) else 0
-                            if used >= limit:
-                                turn_err = "You are out of movement this turn."
-                            else:
-                                left = limit - used - 1
-                    nowt = time.time()
-                    too_fast = nowt - p.get("lastmove", 0) < 0.12
-                    if mp.get("pmove") and placed and not too_fast:
-                        p["lastmove"] = nowt
-                if not mp.get("pmove"):
-                    return self.send_json({"error": "The DM has not turned on moving yet."}, 403)
-                if not p["char"]:
-                    return self.send_json({"error": "Pick your character first."}, 400)
-                if not placed:
-                    return self.send_json({"error": "Your token is not on the map yet. Ask the DM."}, 400)
-                if turn_err:
-                    return self.send_json({"error": turn_err}, 403)
-                if not dm_streams:
-                    return self.send_json({"error": "The DM screen is not open right now."}, 503)
-                if not too_fast:
+                            same_turn = pm.get("k") == "%s:%s" % (cb.get("round") or 1, cb.get("turnId"))
+                            used = pm.get("n", 0) if same_turn else 0
+                            dashed = bool(pm.get("d")) if same_turn else False
+                            limit = base * (2 if dashed else 1)
+                            if dash:
+                                if dashed:
+                                    err = ("You already dashed this turn.", 403)
+                                else:
+                                    limit = base * 2
+                            elif used >= limit:
+                                err = ("You are out of movement this turn.", 403)
+                    elif dash:
+                        err = ("Dash is only for fights. You can already walk freely.", 400)
+                    now_t = time.time()
+                    if not err and not dash and now_t - p.get("lastmove", 0) < 0.12:
+                        return self.send_json({"ok": True})
+                    if not err:
+                        p["lastmove"] = now_t
+                if err:
+                    return self.send_json({"error": err[0]}, err[1])
+                left = (limit - used - (0 if dash else 1)) if limit else None
+                if dash:
+                    to_dm({"type": "pdash", "hero": p["char"]})
+                else:
                     to_dm({"type": "pmove", "hero": p["char"], "dc": dc, "dr": dr})
                 return self.send_json({"ok": True, "left": left})
             if path == "/api/psay":

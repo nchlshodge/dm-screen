@@ -45,7 +45,18 @@ button.pri{background:var(--now);border-color:var(--now);color:#fff;font-size:18
     <p class="hint">Start a new game and get a code to share. Your players join from their own phones, anywhere.</p>
     <label for="title" class="hint" style="display:block;margin:0">Game name (optional)</label>
     <input id="title" maxlength="40" autocomplete="off" placeholder="Friday Night Quest" style="text-transform:none;letter-spacing:0;font-size:18px;margin-top:4px">
+    <label for="pass" class="hint" style="display:block;margin:10px 0 0">Passcode (optional, but smart)</label>
+    <input id="pass" maxlength="40" autocomplete="off" placeholder="4 or more letters or numbers" style="text-transform:none;letter-spacing:0;font-size:18px;margin-top:4px">
+    <p class="hint" style="margin:4px 0 0">If you ever lose your DM link, your passcode gets you back in. Write it down.</p>
     <button id="start" class="pri">Start a new game</button>
+    <details style="margin-top:14px"><summary class="hint" style="cursor:pointer">Lost your DM link?</summary>
+      <form id="rf" novalidate style="margin-top:8px">
+        <input id="rcode" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Game code, like WOLF-42" aria-label="Game code">
+        <input id="rpass" maxlength="40" autocomplete="off" placeholder="Your passcode" aria-label="Passcode" style="text-transform:none;letter-spacing:0;margin-top:8px">
+        <div class="err" id="rerr" role="alert"></div>
+        <button class="pri">Get back into my game</button>
+      </form>
+    </details>
     <div class="err" id="serr" role="alert"></div>
   </section>
 </main>
@@ -61,9 +72,16 @@ $('#jf').addEventListener('submit',e=>{e.preventDefault();
   location.href='/s/'+c+'/'});
 
 $('#start').addEventListener('click',async()=>{const b=$('#start');b.disabled=true;$('#serr').textContent='';
-  try{const r=await fetch('/api/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:$('#title').value})});const j=await r.json();if(!r.ok)throw new Error(j.error||'Could not start a game');
+  try{const r=await fetch('/api/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:$('#title').value,passcode:$('#pass').value})});const j=await r.json();if(!r.ok)throw new Error(j.error||'Could not start a game');
     store.set('dm-key-'+j.code,j.key);store.set('dm-title-'+j.code,j.title||'');location.href='/s/'+j.code+'/dm?k='+encodeURIComponent(j.key)}
   catch(e){$('#serr').textContent=e.message||String(e);b.disabled=false}});
+
+$('#rf').addEventListener('submit',async e=>{e.preventDefault();$('#rerr').textContent='';
+  let c=$('#rcode').value.trim().toUpperCase().replace(/\s+/g,'-');if(/^[A-Z]{2,8}\d{2}$/.test(c))c=c.replace(/(\d{2})$/,'-$1');
+  if(!/^[A-Z]{2,8}-\d{2}$/.test(c))return $('#rerr').textContent='Codes look like WOLF-42: a word, a dash, two numbers.';
+  try{const r=await fetch('/s/'+c+'/api/recover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passcode:$('#rpass').value})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'That did not work.');
+    store.set('dm-key-'+c,j.key);store.set('dm-title-'+c,j.title||'');location.href='/s/'+c+'/dm?k='+encodeURIComponent(j.key)}
+  catch(err){$('#rerr').textContent=err.message}});
 
 // games this browser started (the DM key is kept here)
 const mine=store.keys().filter(k=>k.startsWith('dm-key-')).map(k=>k.slice(7));
