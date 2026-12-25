@@ -277,12 +277,24 @@ export class Session extends DurableObject {
           const row = ((this.getDoc("combat/current") || {}).list || []).find((r) => r.kind === "hero" && r.ref === p.char);
           if (!row || !(map.tokens || {})[row.id]) return json({ error: "Your token is not on the map yet. Ask the DM." }, 400);
           if (!this.ctx.getWebSockets("dm").length) return json({ error: "The DM screen is not open right now." }, 503);
+          // in a fight: your own turn only, and no more squares than your speed
+          const cb = this.getDoc("combat/current") || {};
+          let left = null;
+          if (cb.turnId) {
+            if (cb.turnId !== row.id) return json({ error: "Wait for your turn to move." }, 403);
+            const spd = parseInt((this.getDoc("heroes/" + p.char) || {}).speed, 10);
+            const limit = Math.floor((spd > 0 ? spd : 30) / 5);
+            const pm = map.pmoved || {};
+            const used = pm.k === (cb.round || 1) + ":" + cb.turnId ? pm.n || 0 : 0;
+            if (used >= limit) return json({ error: "You are out of movement this turn." }, 403);
+            left = limit - used - 1;
+          }
           const now = Date.now();
           this.lastMove = this.lastMove || {};
           if (now - (this.lastMove[p.pid] || 0) < 120) return json({ ok: true });
           this.lastMove[p.pid] = now;
           this.toDM({ type: "pmove", hero: p.char, dc, dr });
-          return json({ ok: true });
+          return json({ ok: true, left });
         }
         if (path === "/api/psay") {
           const text = String(b.text || "").trim().slice(0, 1000);

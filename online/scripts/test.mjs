@@ -69,6 +69,19 @@ ok(dm.got.some((m) => m.type === "pmove" && m.hero === "h1" && m.dc === 1 && m.d
 for (const [dc, dr] of [[2, 0], [0, 0], [-1, 5], ["x", 1]]) ok((await mv(pj.token, dc, dr)).r.status === 400, "bad move refused: " + dc + "," + dr);
 ok((await mv("nope", 1, 0)).r.status === 401, "move needs a real player");
 ok((await mv(p2.token, 1, 0)).r.status === 400, "move needs a chosen character");
+// speed limit: in a fight only on your own turn, and no more squares than your speed (30 ft = 6)
+const fight = (turnId) => post(P + "/api/set", { path: "combat/current", data: { round: 1, turnId, list: [{ id: "c1", kind: "hero", ref: "h1" }, { id: "c2", kind: "monster", ref: "zz" }] } }, K);
+const mapWith = (pmoved) => post(P + "/api/set", { path: "map/current", data: { cols: 10, rows: 10, pmove: true, tokens: { c1: [2, 2] }, pmoved } }, K);
+await fight("c2"); await mapWith(null);
+ok((await mv(pj.token, 1, 0)).r.status === 403, "cannot move on someone else's turn");
+await fight("c1"); await mapWith({ k: "1:c1", n: 5 });
+const last = await mv(pj.token, 1, 0);
+ok(last.r.status === 200 && last.j.left === 0, "last step of the turn is allowed and says none are left");
+await mapWith({ k: "1:c1", n: 6 });
+ok((await mv(pj.token, 1, 0)).r.status === 403, "no more steps than your speed");
+await mapWith({ k: "1:c0", n: 6 });
+ok((await mv(pj.token, 1, 0)).r.status === 200, "a new turn gives a fresh set of steps");
+await fight(null);
 await post(P + "/api/tell", { to: pj.pid, text: "only sam" }, K);
 await wait(300);
 ok(pl.got.some((m) => m.type === "msg" && m.msg.text === "only sam"), "private message reaches its player");

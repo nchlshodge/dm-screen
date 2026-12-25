@@ -390,6 +390,23 @@ class Handler(BaseHTTPRequestHandler):
                     cb = docs.get("combat/current") or {}
                     row = next((r for r in cb.get("list", []) if r.get("kind") == "hero" and r.get("ref") == p["char"]), None) if p["char"] else None
                     placed = bool(row and (mp.get("tokens") or {}).get(row.get("id")))
+                    left = None
+                    turn_err = None
+                    if placed and mp.get("pmove") and cb.get("turnId"):
+                        if cb.get("turnId") != row.get("id"):
+                            turn_err = "Wait for your turn to move."
+                        else:
+                            try:
+                                spd = int(re.match(r"\s*(\d+)", str((docs.get("heroes/%s" % p["char"]) or {}).get("speed", ""))).group(1))
+                            except (AttributeError, ValueError):
+                                spd = 0
+                            limit = (spd if spd > 0 else 30) // 5
+                            pm = mp.get("pmoved") or {}
+                            used = pm.get("n", 0) if pm.get("k") == "%s:%s" % (cb.get("round") or 1, cb.get("turnId")) else 0
+                            if used >= limit:
+                                turn_err = "You are out of movement this turn."
+                            else:
+                                left = limit - used - 1
                     nowt = time.time()
                     too_fast = nowt - p.get("lastmove", 0) < 0.12
                     if mp.get("pmove") and placed and not too_fast:
@@ -400,11 +417,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "Pick your character first."}, 400)
                 if not placed:
                     return self.send_json({"error": "Your token is not on the map yet. Ask the DM."}, 400)
+                if turn_err:
+                    return self.send_json({"error": turn_err}, 403)
                 if not dm_streams:
                     return self.send_json({"error": "The DM screen is not open right now."}, 503)
                 if not too_fast:
                     to_dm({"type": "pmove", "hero": p["char"], "dc": dc, "dr": dr})
-                return self.send_json({"ok": True})
+                return self.send_json({"ok": True, "left": left})
             if path == "/api/psay":
                 text = str(b.get("text", "")).strip()[:1000]
                 if text:
