@@ -82,6 +82,33 @@ ok((await mv(pj.token, 1, 0)).r.status === 403, "no more steps than your speed")
 await mapWith({ k: "1:c0", n: 6 });
 ok((await mv(pj.token, 1, 0)).r.status === 200, "a new turn gives a fresh set of steps");
 await fight(null);
+// Dash: twice the steps, once per turn, fights only
+await fight("c1"); await mapWith({ k: "1:c1", n: 4 });
+const ds = await post(P + "/api/pdash", { token: pj.token });
+ok(ds.r.status === 200 && ds.j.left === 8, "dash doubles the steps (12 minus 4 used = 8 left)");
+await mapWith({ k: "1:c1", n: 4, d: true });
+ok((await post(P + "/api/pdash", { token: pj.token })).r.status === 403, "only one dash per turn");
+await mapWith({ k: "1:c1", n: 6, d: true });
+ok((await mv(pj.token, 1, 0)).r.status === 200, "after a dash the 7th step is allowed");
+await mapWith({ k: "1:c1", n: 12, d: true });
+ok((await mv(pj.token, 1, 0)).r.status === 403, "after a dash the 13th step is refused");
+await fight(null);
+ok((await post(P + "/api/pdash", { token: pj.token })).r.status === 400, "dash only works in a fight");
+// passcode: set it, get back in with it, old link stops working, wrong guesses refused
+const g2 = (await post("/api/create", { title: "Pass", passcode: "hunter22" })).j, P2 = "/s/" + g2.code, K2 = { "X-DM-Key": g2.key };
+ok((await J(P2 + "/api/state", { headers: K2 })).j.hasPass === true, "game made with a passcode says so");
+ok((await post(P2 + "/api/recover", { passcode: "nope nope" })).r.status === 403, "wrong passcode refused");
+const rec = await post(P2 + "/api/recover", { passcode: "hunter22" });
+ok(rec.r.status === 200 && rec.j.key && rec.j.key !== g2.key, "right passcode gives a fresh DM key");
+ok((await J(P2 + "/api/state", { headers: K2 })).r.status === 403, "old DM key stops working after recovery");
+ok((await J(P2 + "/api/state", { headers: { "X-DM-Key": rec.j.key } })).r.status === 200, "new DM key works");
+const g3 = (await post("/api/create", { title: "No pass" })).j, P3 = "/s/" + g3.code;
+ok((await J(P3 + "/api/state", { headers: { "X-DM-Key": g3.key } })).j.hasPass === false, "game without a passcode says so");
+ok((await post(P3 + "/api/recover", { passcode: "anything" })).r.status === 403, "no passcode set means no recovery");
+ok((await post(P3 + "/api/setpass", { passcode: "abc" }, { "X-DM-Key": g3.key })).r.status === 400, "short passcode refused");
+ok((await post(P3 + "/api/setpass", { passcode: "longenough" })).r.status === 403, "only the DM can set a passcode");
+ok((await post(P3 + "/api/setpass", { passcode: "longenough" }, { "X-DM-Key": g3.key })).r.status === 200, "DM sets a passcode later");
+ok((await post(P3 + "/api/recover", { passcode: "longenough" })).r.status === 200, "later passcode works for recovery");
 await post(P + "/api/tell", { to: pj.pid, text: "only sam" }, K);
 await wait(300);
 ok(pl.got.some((m) => m.type === "msg" && m.msg.text === "only sam"), "private message reaches its player");

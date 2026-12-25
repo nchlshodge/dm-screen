@@ -1237,6 +1237,7 @@ function act(a,ds,el){
   case 'snew':return newScene();
   case 'sgo':if(ds.id)switchScene(ds.id);return;
   case 'sdel':if(ui.arm!=='sdel'+ds.id){ui.arm='sdel'+ds.id;return render()}ui.arm=null;delete S.scenes[ds.id];save('scenes/'+ds.id,null);return render();
+  case 'savepass':{const v=String(ui.tmp.gpass||'').trim();if(v.length<4)return toast('Make it at least 4 letters or numbers');lanPost('/api/setpass',{passcode:v}).then(()=>{LAN.hasPass=true;delete ui.tmp.gpass;render();toast('Passcode saved. Write it down!')}).catch(e=>toast(e.message));return}
   case 'savetitle':lanPost('/api/title',{title:ui.tmp.gtitle??LAN.title}).then(j=>{setTitle(j.title);delete ui.tmp.gtitle;render();toast('Game name saved')}).catch(e=>toast(e.message));return;
   case 'shopcat':ui.tmp.shopcat=ds.id||'';return render();
   case 'charexp':return exportHeroes(Object.keys(S.heroes));
@@ -1383,7 +1384,7 @@ async function lanConnect(){
   try{const r=await fetch('/api/ping',{cache:'no-store'});if(!r.ok)return null;const j=await r.json();if(!j.ok||!j.local)return null}catch{return null}
   const docs={};
   const st=await (await fetch('/api/state',{cache:'no-store'})).json();Object.assign(docs,st.docs||{});
-  LAN.code=st.code;LAN.url=st.url;LAN.players=st.players||[];LAN.chat=st.chat||[];
+  LAN.hasPass=!!st.hasPass;LAN.code=st.code;LAN.url=st.url;LAN.players=st.players||[];LAN.chat=st.chat||[];
   const upload=async f=>{const r=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':f.type||'application/octet-stream','X-Filename':encodeURIComponent(f.name||'file')},body:f});const j=await r.json().catch(()=>({}));if(!r.ok)throw{message:j.error||'Upload failed'};return j};
   const A=makeAdapter(docs,upload);
   const es=new EventSource('/api/events');let down=null;
@@ -1403,7 +1404,7 @@ async function onlineConnect(){
   let r;try{r=await fetch(BASE+'/api/state',{headers:{'X-DM-Key':DMKEY},cache:'no-store'})}catch{throw new Error("Can't reach the DM Screen server. Check your internet.")}
   if(!r.ok)throw new Error(r.status===404?'That game no longer exists.':"That DM link doesn't work. Open the full link you got when you started the game.");
   const st=await r.json(),docs={};Object.assign(docs,st.docs||{});
-  setTitle(st.title);loadTableLink();LAN.code=st.code;LAN.url=location.origin+BASE+'/';LAN.players=st.players||[];LAN.chat=st.chat||[];
+  setTitle(st.title);loadTableLink();LAN.hasPass=!!st.hasPass;LAN.code=st.code;LAN.url=location.origin+BASE+'/';LAN.players=st.players||[];LAN.chat=st.chat||[];
   const upload=async f=>{const r=await fetch(BASE+'/api/upload',{method:'POST',headers:{'Content-Type':f.type||'application/octet-stream','X-DM-Key':DMKEY},body:f});const j=await r.json().catch(()=>({}));if(!r.ok)throw{message:j.error||'Upload failed'};return j};
   const A=makeAdapter(docs,upload);
   let skipSync=true,retry=0,ping=null;
@@ -1441,12 +1442,15 @@ function playerStep(hid,dc,dr){const m=S.map;if(!m.pmove)return;dc=Math.trunc(+d
   const row=S.combat.list.find(r=>r.kind==='hero'&&r.ref===hid),p=row&&m.tokens[row.id];if(!p)return;
   // in a fight: own turn only, and no more squares than the hero's speed (5 ft each, diagonals too)
   let pm=null;const C=S.combat;if(C.turnId){if(C.turnId!==row.id)return;const sp=parseInt((S.heroes[hid]||{}).speed,10),lim=Math.floor((sp>0?sp:30)/5),k=(C.round||1)+':'+C.turnId;
-    if(!m.pmoved||m.pmoved.k!==k)m.pmoved={k,n:0};if(m.pmoved.n>=lim)return;pm=m.pmoved}
+    if(!m.pmoved||m.pmoved.k!==k)m.pmoved={k,n:0};if(m.pmoved.n>=lim*(m.pmoved.d?2:1))return;pm=m.pmoved}
   const c=p[0],r=p[1],nc=c+dc,nr=r+dr;if(nc<0||nr<0||nc>=m.cols||nr>=m.rows)return;
   const w=m.walls||{},ex=dc>0?'v:'+nc+':'+r:'v:'+c+':'+r,ey=dr>0?'h:'+c+':'+nr:'h:'+c+':'+r,hx=dc?blocked(w,ex):false,hy=dr?blocked(w,ey):false;
   if(dc&&dr){const ex2=dc>0?'v:'+nc+':'+nr:'v:'+c+':'+nr,ey2=dr>0?'h:'+nc+':'+nr:'h:'+nc+':'+r;if((hx||blocked(w,ey2))&&(hy||blocked(w,ex2)))return}
   else if(hx||hy)return;
   if(pm)pm.n++;m.tokens[row.id]=[nc,nr];saveMap();trapCheck(row.id);render()}
+// a player taking the Dash action: twice the steps this turn
+function playerDash(hid){const m=S.map,C=S.combat;if(!m.pmove||!C.turnId)return;const row=C.list.find(r=>r.kind==='hero'&&r.ref===hid);if(!row||row.id!==C.turnId||!m.tokens[row.id])return;
+  const k=(C.round||1)+':'+C.turnId;if(!m.pmoved||m.pmoved.k!==k)m.pmoved={k,n:0};if(m.pmoved.d)return;m.pmoved.d=true;saveMap();toast(nameOf(row)+' used Dash: twice the steps this turn');render()}
 function lanEvent(m){
   if(m.type==='players'){LAN.players=m.players||[];if(TABLE)return;if(ui.tab==='players')render()}
   else if(m.type==='chat'){LAN.chat.push(m.msg);if(LAN.chat.length>300)LAN.chat.shift();if(TABLE)return;
@@ -1454,6 +1458,7 @@ function lanEvent(m){
     render();const box=document.getElementById('pthread');if(box)box.scrollTop=box.scrollHeight}
   else if(m.type==='code'){LAN.code=m.code;if(!TABLE)render()}
   else if(m.type==='pmove'&&!TABLE)playerStep(m.hero,m.dc,m.dr)
+  else if(m.type==='pdash'&&!TABLE)playerDash(m.hero)
   else if(m.type==='proll'&&!TABLE){const r=m.roll;if(!r)return;pushRoll(r);toast(`${r.who}${r.label?' · '+r.label:''}: ${r.total}${r.nat===20?' (natural 20!)':r.nat===1?' (natural 1)':''}${r.secret?' (secret)':''}`)}}
 function vPlayers(){
   const ps=LAN.players,sel=LAN.sel,thread=LAN.chat.filter(m=>sel==='all'?true:(m.from===sel||m.to===sel||m.to==='all'));
@@ -1463,6 +1468,7 @@ function vPlayers(){
   <div class="card joinc"><div><div class="hint">${OL?'Players open this on any phone or tablet, anywhere':'Players open this on a phone or tablet on your Wi-Fi'}</div><div class="jurl">${esc(LAN.url)}</div></div><div class="jcode"><div class="hint">Join code</div><b>${esc(LAN.code)}</b><button class="sm" style="margin:0 6px 4px 0" data-a="${S.map.joinQR?'qrhide':'qrshow'}">${S.map.joinQR?'Hide QR from table':'Show QR on table'}</button>${OL?'<button class="sm" data-a="copyjoin">Copy join link</button>':'<button class="sm" data-a="newcode">New code</button>'}</div></div>
   ${OL?`<div class="grid2" style="grid-template-columns:minmax(0,1fr) auto;margin-top:8px;align-items:end"><div><label for="gtitle">Game name</label><input id="gtitle" data-tmp="1" maxlength="40" value="${esc(ui.tmp.gtitle??LAN.title)}" placeholder="Friday Night Quest" autocomplete="off"></div><button class="sm" data-a="savetitle">Save</button></div>`:''}
   ${OL?'<p class="hint" style="margin:8px 0 0">Your private DM link opens this game on another device. Keep it secret. <button class="sm" data-a="copydm">Copy DM link</button></p>':''}
+  ${OL?`<div class="grid2" style="grid-template-columns:minmax(0,1fr) auto;margin-top:8px;align-items:end"><div><label for="gpass">${LAN.hasPass?'Change your passcode':'Set a passcode'}</label><input id="gpass" data-tmp="1" maxlength="40" value="${tmpv('gpass')}" placeholder="4 or more letters or numbers" autocomplete="off"></div><button class="sm" data-a="savepass">Save</button></div><p class="hint" style="margin:4px 0 0">${LAN.hasPass?'A passcode is set. If you lose your DM link, use it on the home page under "Lost your DM link?"':'With a passcode you can get back into this game from any device, even if you lose your DM link. Write it down.'}</p>`:''}
   <div class="card" style="margin-top:16px"><div class="bar"><label for="psel" style="color:var(--ink);font-weight:700">Talking to</label><select id="psel" style="width:auto"><option value="all">Everyone</option>${ps.map(p=>`<option value="${p.pid}" ${sel===p.pid?'selected':''}>${esc(p.name)}${p.charName?' ('+esc(p.charName)+')':''}</option>`).join('')}</select></div>
    <div class="thread" id="pthread">${thread.length?thread.map(bubble).join(''):'<p class="hint">No messages yet. Messages you send only go to the player you pick.</p>'}</div>
    <div class="grid2" style="grid-template-columns:minmax(0,1fr) auto;margin-top:10px"><input id="pmsg" data-tmp="1" value="${tmpv('pmsg')}" placeholder="Message to ${esc(pName(sel))}…" autocomplete="off"><button class="pri" data-a="psend">Send</button></div>
