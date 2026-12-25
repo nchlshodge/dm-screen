@@ -1439,11 +1439,14 @@ const pName=pid=>pid==='dm'?'You':pid==='all'?'Everyone':((LAN.players.find(p=>p
 // a player nudging their own token one square from their phone
 function playerStep(hid,dc,dr){const m=S.map;if(!m.pmove)return;dc=Math.trunc(+dc);dr=Math.trunc(+dr);if(!(dc>=-1&&dc<=1&&dr>=-1&&dr<=1)||(!dc&&!dr))return;
   const row=S.combat.list.find(r=>r.kind==='hero'&&r.ref===hid),p=row&&m.tokens[row.id];if(!p)return;
+  // in a fight: own turn only, and no more squares than the hero's speed (5 ft each, diagonals too)
+  let pm=null;const C=S.combat;if(C.turnId){if(C.turnId!==row.id)return;const sp=parseInt((S.heroes[hid]||{}).speed,10),lim=Math.floor((sp>0?sp:30)/5),k=(C.round||1)+':'+C.turnId;
+    if(!m.pmoved||m.pmoved.k!==k)m.pmoved={k,n:0};if(m.pmoved.n>=lim)return;pm=m.pmoved}
   const c=p[0],r=p[1],nc=c+dc,nr=r+dr;if(nc<0||nr<0||nc>=m.cols||nr>=m.rows)return;
   const w=m.walls||{},ex=dc>0?'v:'+nc+':'+r:'v:'+c+':'+r,ey=dr>0?'h:'+c+':'+nr:'h:'+c+':'+r,hx=dc?blocked(w,ex):false,hy=dr?blocked(w,ey):false;
   if(dc&&dr){const ex2=dc>0?'v:'+nc+':'+nr:'v:'+c+':'+nr,ey2=dr>0?'h:'+nc+':'+nr:'h:'+nc+':'+r;if((hx||blocked(w,ey2))&&(hy||blocked(w,ex2)))return}
   else if(hx||hy)return;
-  m.tokens[row.id]=[nc,nr];saveMap();trapCheck(row.id);render()}
+  if(pm)pm.n++;m.tokens[row.id]=[nc,nr];saveMap();trapCheck(row.id);render()}
 function lanEvent(m){
   if(m.type==='players'){LAN.players=m.players||[];if(TABLE)return;if(ui.tab==='players')render()}
   else if(m.type==='chat'){LAN.chat.push(m.msg);if(LAN.chat.length>300)LAN.chat.shift();if(TABLE)return;
